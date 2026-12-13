@@ -1,5 +1,5 @@
 // JOB – service worker: funziona anche offline
-const CACHE = 'job-v14';
+const CACHE = 'job-v15';
 const FILES = [
   './', './index.html', './gcal.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'
 ];

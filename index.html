@@ -59,6 +59,9 @@ label.f b{color:var(--r)}
 .pct.k-g{color:var(--g)} .pct.k-y{color:var(--y)} .pct.k-r{color:var(--r)}
 .big2{display:grid;gap:12px}
 .big2 .taskbtn{padding:22px 16px;font-size:18px}
+.mv{display:flex;flex-direction:column;gap:2px;flex:none}
+.mv button{border:0;background:#eef2f6;border-radius:6px;width:30px;height:16px;font-size:9px;line-height:1;cursor:pointer;color:var(--pri)}
+.mv button:disabled{opacity:.3}
 .tile.wide{grid-column:1/-1;flex-direction:row;min-height:56px;gap:10px;font-size:14px}
 .tl{position:relative;padding-left:66px}
 .tl::before{content:"";position:absolute;left:54px;top:4px;bottom:4px;width:2px;background:var(--line)}
@@ -214,7 +217,7 @@ function pathLabel(id){ return id.split(' > ').join(' › '); }
 /* ===================== DATI (solo sul telefono) ===================== */
 const KEY = 'job_db_v1';
 let db;
-function blank(){ return {clients:[], events:[], collabs:[], searches:[], goals:[], works:[], signs:[], meta:{lastBackup:null, created:today()}}; }
+function blank(){ return {clients:[], events:[], collabs:[], searches:[], goals:[], works:[], signs:[], lists:[], meta:{lastBackup:null, created:today()}}; }
 function load(){
   try{ db = JSON.parse(localStorage.getItem(KEY)) || blank(); }catch(e){ db = blank(); }
   const b = blank(); for(const k in b) if(db[k]==null) db[k]=b[k];
@@ -887,7 +890,8 @@ VIEWS.scad = () => {
   return hdr('Scadenziario') + `<div class="wrap big2">
     <button class="taskbtn" onclick="go('goals')">🎯 OBIETTIVI<span class="n ${ga?'':'z'}">${ga}</span></button>
     <button class="taskbtn" onclick="go('works')">🛠 IN LAVORAZIONE<span class="n ${wa?'':'z'}">${wa}</span></button>
-    <button class="taskbtn" onclick="go('firme')">✍️ FIRME<span class="n ${(db.signs||[]).length?'':'z'}">${(db.signs||[]).length}</span></button></div>`;
+    <button class="taskbtn" onclick="go('firme')">✍️ FIRME<span class="n ${(db.signs||[]).length?'':'z'}">${(db.signs||[]).length}</span></button>
+    <button class="taskbtn" onclick="go('lists')">📋 ELENCHI<span class="n ${listOpen()?'':'z'}">${listOpen()}</span></button></div>`;
 };
 VIEWS.goals = s => {
   s.f = s.f || 'att';
@@ -961,6 +965,52 @@ function signEdit(id){ const x=db.signs.find(s=>s.id===id);
   openModal(mh('Modifica firma')+`<textarea id="sgE" data-af>${esc(x.text)}</textarea><div class="acts"><button class="btn" onclick="(function(){const v=val('sgE');if(!v)return toast('Il testo non può essere vuoto');db.signs.find(s=>s.id===${q(id)}).text=v;save();closeModal();render();})()">Salva</button></div>`); }
 function signDone(id){ const x=db.signs.find(s=>s.id===id);
   confirmBox('Firma raccolta: "'+x.text+'"? Verrà cancellata dall\'elenco.', ()=>{ db.signs=db.signs.filter(s=>s.id!==id); save(); render(); toast('Firma raccolta ✓'); }, 'Cancella'); }
+
+/* ELENCHI flessibili */
+const listOpen = () => (db.lists||[]).reduce((a,l)=>a+l.items.filter(i=>!i.done).length,0);
+const lst = id => (db.lists||[]).find(l=>l.id===id);
+VIEWS.lists = () => {
+  const ls=db.lists||[];
+  return hdr('Elenchi') + `<div class="wrap">${ls.length?ls.map(l=>{ const o=l.items.filter(i=>!i.done).length;
+    return `<button class="taskbtn" onclick="go('list',{id:${q(l.id)}})">📋 ${esc(l.title)}<span class="n ${o?'':'z'}">${o}</span></button>`; }).join('') : '<div class="card empty">Nessun elenco. Creane uno.</div>'}
+  </div><button class="btn fab" onclick="listForm()">＋ NUOVO ELENCO</button>`;
+};
+function listForm(id){
+  const l = id ? lst(id) : {title:''};
+  openModal(mh(id?'Modifica elenco':'Nuovo elenco')+`<label class="f">Titolo <b>*</b></label><input type="text" id="lsT" data-af value="${esc(l.title)}">
+    <div class="acts">${id?`<button class="btn del" onclick="confirmBox('Eliminare l\\'elenco e tutte le sue voci?',()=>{db.lists=db.lists.filter(x=>x.id!==${q(id)});save();closeAllModals(true);back();})">Elimina</button>`:''}
+    <button class="btn" onclick="(function(){const t=val('lsT');if(!t)return toast('Indica il titolo');${id?`lst(${q(id)}).title=t`:`db.lists=db.lists||[];db.lists.push({id:uid(),title:t,items:[],created:today()})`};save();closeModal();render();})()">Salva</button></div>`);
+}
+VIEWS.list = s => {
+  const l=lst(s.id); if(!l) return hdr('Elenco')+'<div class="wrap empty">Elenco eliminato.</div>';
+  const o=l.items.filter(i=>!i.done).length, d=l.items.length-o;
+  return hdr(esc(l.title), {right:`<button class="ib" onclick="listForm(${q(l.id)})" aria-label="Modifica elenco">✎</button>`}) + `<div class="wrap"><div class="card">
+    <h3>Da fare <span class="cnt">${o}</span></h3>
+    <div class="row" style="margin-bottom:8px"><input type="text" id="liN" data-af placeholder="Nuova voce…" onkeydown="if(event.key==='Enter')liAdd(${q(l.id)})"><button class="btn" onclick="liAdd(${q(l.id)})">+</button></div>
+    <div>${l.items.length?l.items.map((it,i)=>`<div class="task ${it.done?'done':''}">
+      <button class="chk" onclick="liTog(${q(l.id)},${q(it.id)})" aria-label="Fatto">${it.done?'✓':''}</button>
+      <div class="grow tt" style="padding-top:4px">${esc(it.text)}</div>
+      <div class="mv"><button ${i?'':'disabled'} onclick="liMove(${q(l.id)},${i},-1)" aria-label="Su">▲</button><button ${i<l.items.length-1?'':'disabled'} onclick="liMove(${q(l.id)},${i},1)" aria-label="Giù">▼</button></div>
+      <button class="icb" onclick="liEdit(${q(l.id)},${q(it.id)})" aria-label="Modifica">✎</button>
+      <button class="icb" onclick="liDel(${q(l.id)},${q(it.id)})" aria-label="Elimina">🗑</button></div>`).join(''):'<div class="empty">Elenco vuoto.</div>'}</div>
+    ${d?`<button class="btn sm sec" style="margin-top:10px" onclick="confirmBox('Eliminare le ${d} voci completate?',()=>{const l=lst(${q(l.id)});l.items=l.items.filter(i=>!i.done);save();render();})">Elimina completate (${d})</button>`:''}
+  </div></div>`;
+};
+function liAdd(id){ const t=val('liN'); if(!t) return; lst(id).items.push({id:uid(), text:t, done:false}); save(); render(); setTimeout(()=>$('liN')&&$('liN').focus(),30); }
+function liTog(id,iid){ const it=lst(id).items.find(x=>x.id===iid); it.done=!it.done; it.doneDate=it.done?today():null; save(); render(); }
+function liMove(id,i,dir){ const a=lst(id).items, j=i+dir; if(j<0||j>=a.length) return; [a[i],a[j]]=[a[j],a[i]]; save(); render(); }
+function liEdit(id,iid){ const it=lst(id).items.find(x=>x.id===iid);
+  openModal(mh('Modifica voce')+`<textarea id="liE" data-af>${esc(it.text)}</textarea><div class="acts"><button class="btn" onclick="(function(){const v=val('liE');if(!v)return toast('Il testo non può essere vuoto');lst(${q(id)}).items.find(x=>x.id===${q(iid)}).text=v;save();closeModal();render();})()">Salva</button></div>`); }
+function liDel(id,iid){ confirmBox('Eliminare questa voce?', ()=>{ const l=lst(id); l.items=l.items.filter(x=>x.id!==iid); save(); render(); }); }
+/* elenco caricato dalla foto (inserito una sola volta) */
+function seedLists(){
+  if(db.meta.seedDic2026) return;
+  const mk=(title,arr)=>({id:uid(), title, created:today(), items:arr.map(t=>({id:uid(), text:t, done:false}))});
+  db.lists=db.lists||[];
+  db.lists.push(mk('Lavoro da fare',['Cabutto – finire perizia','Martino – finire perizia','Marra – finire perizia','Mutuo Sobrino','Zambon – fare perizia','Grimaldi – mutuo chiro','Rizzo – mutuo chiro','Sei – mutuo chiro','Tekza – fido + c/c','Ben Abbou – mutuo a rientro','Palazzo Martinengo']));
+  db.lists.push(mk('Dicembre',['Galluzzo Langhe – rinnovo','Granda SRL – rinnovo','Boldino – rinnovo + rientro','Bianco Ricambi – acquisto scorte','B+ – acquisto scorte','Landolfo – chiusura fido','Gimmy – telefonare','Shythi – mutuo casa']));
+  db.meta.seedDic2026=true; save();
+}
 
 /* IN LAVORAZIONE */
 function workAg(w){ return w.agId ? event_(w.agId) : null; }
@@ -1424,6 +1474,7 @@ function gcalEvents(){
 
 /* ===================== AVVIO ===================== */
 load();
+seedLists();
 history.replaceState({d:1},'');
 render();
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
